@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.time.Instant;
 
@@ -640,12 +641,30 @@ public class OpdsFeedService {
                 .append(mimeType)
                 .append("\"");
 
-        // Add title attribute to help readers distinguish formats
+        // Add title attribute to help readers distinguish formats, and files that share a format
         if (bookFile.getBookType() != null) {
-            feed.append(" title=\"").append(bookFile.getBookType().name()).append("\"");
+            String title = bookFile.getBookType().name();
+            if (bookFile.getFileSizeKb() != null) {
+                title += " · " + formatFileSize(bookFile.getFileSizeKb());
+            }
+            feed.append(" title=\"").append(escapeXml(title)).append("\"");
         }
 
         feed.append("/>\n");
+    }
+
+    // Matches the size shown on the web UI's download button (formatFileSize in book-file-display.ts)
+    private String formatFileSize(long sizeKb) {
+        String[] units = {"KB", "MB", "GB", "TB"};
+        double size = sizeKb;
+        int unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit++;
+        }
+
+        int decimals = size >= 100 ? 0 : size >= 10 ? 1 : 2;
+        return String.format(Locale.ROOT, "%." + decimals + "f %s", size, units[unit]);
     }
 
     private String determineFeedTitle(Long libraryId, Set<Long> shelfIds, Long magicShelfId, String author, String series) {

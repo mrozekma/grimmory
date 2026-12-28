@@ -12,6 +12,8 @@ import org.booklore.service.MagicShelfService;
 import org.booklore.util.ArchiveUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -165,6 +167,59 @@ class OpdsFeedServiceTest {
         assertThat(xml).contains("application/epub+zip");
         assertThat(xml).contains("</feed>");
         verify(opdsBookService).getBooksPage(TEST_USER_ID, null, null, null, 0, 50);
+    }
+
+    @Test
+    void generateCatalogFeed_shouldIncludeFileSizeInAcquisitionLinkTitles() {
+        String xml = generateFeedForFiles(
+                BookFile.builder().id(1L).bookType(BookFileType.EPUB).fileSizeKb(1761L).build(),
+                List.of(BookFile.builder().id(2L).bookType(BookFileType.EPUB).fileSizeKb(487951L).build()));
+
+        assertThat(xml).contains("fileId=1\" rel=\"http://opds-spec.org/acquisition\" type=\"application/epub+zip\" title=\"EPUB · 1.72 MB\"/>");
+        assertThat(xml).contains("fileId=2\" rel=\"http://opds-spec.org/acquisition\" type=\"application/epub+zip\" title=\"EPUB · 477 MB\"/>");
+    }
+
+    @Test
+    void generateCatalogFeed_shouldOmitFileSizeFromTitleWhenUnknown() {
+        String xml = generateFeedForFiles(BookFile.builder().id(1L).bookType(BookFileType.EPUB).build(), null);
+
+        assertThat(xml).contains("title=\"EPUB\"/>");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "0, 0.00 KB",
+            "512, 512 KB",
+            "1023, 1023 KB",
+            "1024, 1.00 MB",
+            "48845, 47.7 MB",
+            "1048576, 1.00 GB",
+            "1099511627776, 1024 TB"
+    })
+    void generateCatalogFeed_shouldFormatFileSizeLikeWebUi(long sizeKb, String expected) {
+        String xml = generateFeedForFiles(
+                BookFile.builder().id(1L).bookType(BookFileType.EPUB).fileSizeKb(sizeKb).build(), null);
+
+        assertThat(xml).contains("title=\"EPUB · " + expected + "\"/>");
+    }
+
+    private String generateFeedForFiles(BookFile primaryFile, List<BookFile> alternativeFormats) {
+        mockAuthenticatedUser();
+        when(request.getRequestURI()).thenReturn("/api/v1/opds/catalog");
+
+        Book book = Book.builder()
+                .id(10L)
+                .primaryFile(primaryFile)
+                .alternativeFormats(alternativeFormats)
+                .addedOn(FIXED_INSTANT)
+                .metadata(BookMetadata.builder().title("Book Title").build())
+                .build();
+
+        Page<Book> page = new PageImpl<>(List.of(book), PageRequest.of(0, 50), 1);
+        when(opdsBookService.getBooksPage(eq(TEST_USER_ID), any(), any(), any(), eq(0), eq(50))).thenReturn(page);
+        when(opdsBookService.applySortOrder(any(), any())).thenReturn(page);
+
+        return opdsFeedService.generateCatalogFeed(request);
     }
 
     @Test
